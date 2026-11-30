@@ -1,0 +1,70 @@
+envVarGroups:
+  - name: mco2-db
+    envVars:
+      - key: ISOLATION_LEVEL        # Step 3 (Bea) picks the final value
+        value: REPEATABLE READ
+      # Databases on the CCS VMs, reached through their public MySQL ports.
+      - key: SERVER0_HOST
+        value: 103.231.240.136
+      - key: SERVER0_PORT
+        value: "61003"
+      - key: SERVER1_HOST
+        value: 103.231.240.136
+      - key: SERVER1_PORT
+        value: "61004"
+      - key: SERVER2_HOST
+        value: 103.231.240.136
+      - key: SERVER2_PORT
+        value: "61005"
+      - key: SERVER0_USER
+        value: mco2
+      - key: SERVER1_USER
+        value: mco2
+      - key: SERVER2_USER
+        value: mco2
+      - key: SERVER0_DATABASE
+        value: distributed_db
+      - key: SERVER1_DATABASE
+        value: distributed_db
+      - key: SERVER2_DATABASE
+        value: distributed_db
+
+services:
+  - type: web
+    name: mco2-server0
+    runtime: node
+    region: singapore   # closest Render region to the databases (PH); can't be changed after creation
+    plan: free
+    buildCommand: npm ci --omit=dev
+    startCommand: npm start
+    healthCheckPath: /api/config
+    envVars:
+      - key: NODE_ID
+        value: server0
+      - fromGroup: mco2-db
+
+  - type: web
+    name: mco2-server1
+    runtime: node
+    region: singapore   # closest Render region to the databases (PH); can't be changed after creation
+    plan: free
+    buildCommand: npm ci --omit=dev
+    startCommand: npm start
+    healthCheckPath: /api/config
+    envVars:
+      - key: NODE_ID
+        value: server1
+      - fromGroup: mco2-db
+
+  - type: web
+    name: mco2-server2
+    runtime: node
+    region: singapore   # closest Render region to the databases (PH); can't be changed after creation
+    plan: free
+    buildCommand: npm ci --omit=dev
+    startCommand: npm start
+    healthCheckPath: /api/config
+    envVars:
+      - key: NODE_ID
+        value: server2
+      - fromGroup: mco2-db

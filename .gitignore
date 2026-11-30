@@ -1,0 +1,7 @@
+node_modules/
+.env
+# contains VM root passwords:
+CCS Cloud Access/
+# local tool settings
+.impeccable/
+.playwright-mcp/

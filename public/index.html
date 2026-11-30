@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>[MCO2] Group 2</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@300;400;500;600&family=JetBrains+Mono&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="app">
+  <header class="nav">
+    <span class="brand">[MCO2] Group 2</span>
+    <nav class="tabs" role="tablist" aria-label="Pages">
+      <button role="tab" aria-selected="true" data-tab="payments">Payments</button>
+      <button role="tab" aria-selected="false" data-tab="nodes">Node inspector</button>
+      <button role="tab" aria-selected="false" data-tab="reports">Reports</button>
+    </nav>
+    <div class="switcher">
+      <button class="pill switch-btn" id="switchBtn" aria-haspopup="menu" aria-expanded="false" aria-controls="nodeMenu">
+        <span class="sq off" id="switchSq" aria-hidden="true"></span>
+        <span class="muted">Acting as</span> <span id="switchNode">…</span>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+      </button>
+      <div class="menu" id="nodeMenu" role="menu" aria-label="Act as node" hidden></div>
+    </div>
+  </header>
+
+  <main>
+    <section class="view" id="tab-payments">
+      <div class="heading">
+        <div><p class="context" id="payContext">Loading payments</p><h1>Payments</h1></div>
+        <form class="controls" id="searchForm" role="search">
+          <label class="pill search">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            <input name="q" type="search" placeholder="Search customer" aria-label="Search customer">
+          </label>
+          <label class="pill select">
+            <span class="sr-only">Store</span>
+            <select name="store"><option value="">All stores</option><option value="1">Store 1</option><option value="2">Store 2</option></select>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+          </label>
+          <button class="btn primary" type="button" id="newBtn">New payment
+            <span class="plus" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></span>
+          </button>
+        </form>
+      </div>
+      <div id="payBanner"></div>
+      <div class="node-strip" id="nodeStrip"></div>
+      <div class="card table-card">
+        <table>
+          <thead><tr><th>ID</th><th>Customer</th><th>Store</th><th class="right">Amount</th><th>Payment date</th><th><span class="sr-only">Actions</span></th></tr></thead>
+          <tbody id="payRows"></tbody>
+        </table>
+        <div id="payEmpty"></div>
+        <footer class="pager" id="pager" hidden>
+          <span id="pageInfo"></span>
+          <button class="btn round" id="prevBtn" aria-label="Previous page"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></button>
+          <button class="btn round" id="nextBtn" aria-label="Next page"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></button>
+        </footer>
+      </div>
+    </section>
+
+    <section class="view" id="tab-nodes" hidden>
+      <div class="heading">
+        <div><p class="context">Direct reads</p><h1>Node inspector</h1></div>
+        <form class="controls" id="nodeForm" role="search">
+          <label class="pill search">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            <input name="q" type="search" placeholder="Search customer" aria-label="Search customer">
+          </label>
+          <button class="btn" type="submit">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>
+            Refresh
+          </button>
+        </form>
+      </div>
+      <div id="nodeBanner"></div>
+      <div class="node-grid" id="nodeGrid"></div>
+    </section>
+
+    <section class="view" id="tab-reports" hidden>
+      <div class="heading">
+        <div><p class="context">Text reports</p><h1>Reports</h1></div>
+        <div class="controls">
+          <span class="muted" id="reportsMeta"></span>
+          <button class="btn" id="reportsBtn">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>
+            Generate reports
+          </button>
+        </div>
+      </div>
+      <div class="report-list" id="reportList"></div>
+    </section>
+  </main>
+</div>
+
+<dialog id="editor" aria-labelledby="editorTitle">
+  <form method="dialog" id="editorForm" novalidate>
+    <div class="dialog-head">
+      <h2 id="editorTitle">New payment</h2>
+      <button class="close" type="button" data-close aria-label="Close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+    </div>
+    <label class="field" data-field="customer_name"><span>Customer name</span><input name="customer_name" required maxlength="100" autocomplete="off"></label>
+    <label class="field" data-field="store_id"><span>Store</span>
+      <select name="store_id"><option value="1">Store 1</option><option value="2">Store 2</option></select>
+    </label>
+    <p class="hint" id="storeHint"></p>
+    <label class="field" data-field="amount"><span>Amount</span><input name="amount" required type="number" min="0" max="999.99" step="0.01" inputmode="decimal"></label>
+    <label class="field" data-field="payment_date"><span>Payment date</span><input name="payment_date" required type="datetime-local" step="1"></label>
+    <div class="dialog-actions">
+      <button class="btn" type="button" data-close>Cancel</button>
+      <button class="btn dark" type="submit" id="saveBtn">Save payment</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="confirm" aria-labelledby="confirmTitle">
+  <form method="dialog" id="confirmForm">
+    <div class="dialog-head">
+      <h2 id="confirmTitle">Delete payment?</h2>
+      <button class="close" type="button" data-close aria-label="Close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+    </div>
+    <p class="dialog-body" id="confirmBody"></p>
+    <div class="dialog-actions">
+      <button class="btn" type="button" data-close>Keep it</button>
+      <button class="btn danger" type="submit">Delete payment</button>
+    </div>
+  </form>
+</dialog>
+
+<div id="toast" role="status" aria-live="polite"></div>
+<script src="app.js"></script>
+</body>
+</html>
