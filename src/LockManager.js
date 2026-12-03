@@ -1,17 +1,5 @@
 const lockTable = new Map();
 
-//sample record
-//NOTE: paymentID is the same for all nodes of the same record
-
-lockTable.set(101, {
-    holders: [
-        { transID: 'T1', lockType: 'SHARED' },
-    ],
-    waitingQueue: [
-        {transID: 'T2', lockType: 'EXCLUSIVE'}
-    ]
-});
-
 export function releaseLock(paymentID, transID) {
     const record = lockTable.get(paymentID);
     if(!record) {
@@ -44,7 +32,6 @@ export function processWaitingQueue(paymentID, record) {
 
 }
 
-//TODO: autogenerate a trans ID
 //should i make the trans id when grantLock is called?
 export function grantLock(paymentID, lockType, transID) {
     if (!lockTable.has(paymentID)) {
@@ -90,8 +77,19 @@ export function isCompatible(paymentID, lockType) {
     return false;
 }
 
+
+
 /*
 TESTS: 
+
+    lockTable.set(101, {
+        holders: [
+            { transID: 'T1', lockType: 'SHARED' },
+        ],
+        waitingQueue: [
+            {transID: 'T2', lockType: 'EXCLUSIVE'}
+        ]
+    });
 
     console.log(isCompatible(101, "SHARED"));
     console.log(isCompatible(101, "EXCLUSIVE"));
