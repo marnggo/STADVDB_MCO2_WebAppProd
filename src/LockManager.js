@@ -12,7 +12,7 @@ lockTable.set(101, {
     ]
 });
 
-function releaseLock(paymentID, transID) {
+export function releaseLock(paymentID, transID) {
     const record = lockTable.get(paymentID);
     if(!record) {
         return false;
@@ -26,7 +26,7 @@ function releaseLock(paymentID, transID) {
     return true;
 }
 
-function processWaitingQueue(paymentID, record) {
+export function processWaitingQueue(paymentID, record) {
     //TODO: once a lock is released, check if lock in waiting queue can be granted/compatible
     //if so, push it to the holder array
     //first come first serve 
@@ -45,7 +45,8 @@ function processWaitingQueue(paymentID, record) {
 }
 
 //TODO: autogenerate a trans ID
-function grantLock(paymentID, lockType, transID) {
+//should i make the trans id when grantLock is called?
+export function grantLock(paymentID, lockType, transID) {
     if (!lockTable.has(paymentID)) {
         lockTable.set(paymentID, {
             holders: [],
@@ -74,7 +75,7 @@ function grantLock(paymentID, lockType, transID) {
 }
 
 
-function isCompatible(paymentID, lockType) {
+export function isCompatible(paymentID, lockType) {
    const holders = lockTable.get(paymentID)?.holders ?? [];
 
     if(holders.length === 0) {
