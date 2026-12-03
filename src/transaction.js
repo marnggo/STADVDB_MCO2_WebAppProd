@@ -14,18 +14,20 @@ if (!LEVELS.includes(ISOLATION)) throw new Error(`ISOLATION_LEVEL must be one of
  * 2. Determine the node (primary copy) of where that fragment is
  *    -> Current implementation does not know what the primary node is yet
  * 
- * 3. Send a lock request to that primary node
+ * 3. Autogenerate a transaction ID(?)
  * 
- * 4. If primary node responds with "GRANTED" continue with the operation
+ * 4. Send a lock request to that primary node
  * 
- * 5. If primary node responds with "WAITING", the transaction must wait
+ * 5. If primary node responds with "GRANTED" continue with the operation
+ * 
+ * 6. If primary node responds with "WAITING", the transaction must wait
  *    -> Current implementation only sends "WAITING" once and does not receive 
  *       a response even if the lock has already been granted in the primary node.
  *       Hence, requesting node is unaware.
  * 
- * 6. Commit
+ * 7. Commit
  * 
- * 7. Send a request to release lock
+ * 8. Send a request to release lock
  * 
  * 
  */
