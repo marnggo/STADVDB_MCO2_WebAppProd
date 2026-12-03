@@ -4,6 +4,7 @@ import { ISOLATION } from './src/transaction.js';
 import { pending } from './src/recovery.js';
 import * as db from './src/router.js';
 import { reports } from './src/reports.js';
+import { grantLock, releaseLock } from './src/LockManager.js';
 
 const app = express();
 app.use(express.json());
@@ -26,6 +27,19 @@ app.put('/api/payments/:id', async (req, res) => res.json(await db.updatePayment
 app.delete('/api/payments/:id', async (req, res) => res.json(await db.deletePayment(session(req), id(req))));
 app.get('/api/reports', async (req, res) => res.json(await reports(session(req))));
 app.get('/api/replication/pending', (req, res) => res.json(pending));
+
+//lock requests
+app.post('/node/locks/acquire', (req, res) => {
+  const { paymentID, transID, lockType } = req.body;
+  const result = grantLock(paymentID, transID, lockType);
+  res.json({ result }); //"GRANTED" or "WAITING"
+})
+
+app.post('/node/locks/release', (req, res) => {
+  const {paymentID, transID} = req.body;
+  const result = releaseLock(paymentID, transID);
+  res.json({ result }); //true if released successfully, false if not
+})
 
 app.use((err, req, res, next) => {
   const status = err.status || (isDown(err) ? 503 : err.sqlState?.startsWith('22') ? 400 : 500);
