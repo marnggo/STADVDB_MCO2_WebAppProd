@@ -5,6 +5,8 @@ const PAGE = 50;
 const SCOPE = { server0: 'All stores', server1: 'Store 1', server2: 'Store 2' };
 const MENU_SCOPE = { server0: 'Central node', server1: 'Fragment, store 1', server2: 'Fragment, store 2' };
 const STORE_NODE = { 1: 'server1', 2: 'server2' };
+// A fragment session only sees its own store in the UI. The backend still lets nodes read each other (used by the test cases).
+const OWN_STORE = { server1: '1', server2: '2' };
 const CHECK = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>';
 const ALERT = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg>';
 
@@ -16,6 +18,15 @@ let offset = 0, query = {}, rowsById = {}, editing = null, deleting = null, payE
 
 const session = () => (config.nodes.includes(localStorage.getItem('sessionNode')) ? localStorage.getItem('sessionNode') : config.self);
 const online = (id) => Boolean(health?.[id]?.online);
+const ownStore = () => OWN_STORE[session()]; // undefined for the central node
+const visibleNodes = () => (ownStore() ? [session()] : config.nodes);
+function applyScope() {
+  const own = ownStore();
+  $('#searchForm').store.closest('label').hidden = Boolean(own);
+  const reportsTab = $('[data-tab="reports"]');
+  reportsTab.hidden = Boolean(own); // reports cover every store
+  if (own && reportsTab.getAttribute('aria-selected') === 'true') $('[data-tab="payments"]').click();
+}
 const sq = (on) => `<span class="sq${on ? '' : ' off'}" aria-hidden="true"></span>`;
 const list = (items) => items.length > 1 ? `${items.slice(0, -1).join(', ')} and ${items.at(-1)}` : items[0];
 
@@ -58,7 +69,7 @@ $('#nodeMenu').onclick = (e) => {
   localStorage.setItem('sessionNode', node);
   toggleMenu(false);
   $('#switchBtn').focus();
-  renderSwitcher(); renderStrip(); loadPayments();
+  applyScope(); renderSwitcher(); renderStrip(); loadPayments();
   if (!$('#tab-nodes').hidden) loadNodes();
 };
 document.addEventListener('click', (e) => { if (!e.target.closest('.switcher')) toggleMenu(false); });
@@ -81,7 +92,7 @@ function nodeCard(id, compact) {
     <div class="node-foot">${foot}${id === 'server0' && !compact ? syncChip() : ''}</div>
   </article>`;
 }
-const renderStrip = () => { $('#nodeStrip').innerHTML = config.nodes.map((id) => nodeCard(id, false)).join(''); };
+const renderStrip = () => { $('#nodeStrip').innerHTML = visibleNodes().map((id) => nodeCard(id, false)).join(''); };
 
 async function refreshHealth() {
   try {
@@ -104,14 +115,14 @@ function renderPayBanner() {
   let html = '';
   if (payError) html = banner(payError, 'error');
   else if (payData?.missing?.length) html = banner(`${list(payData.missing)} ${payData.missing.length > 1 ? 'are' : 'is'} offline, so these results may be incomplete.`);
-  else if (health && !online('server0')) html = banner('server0 is offline. Showing rows merged from server1 and server2. Writes to server0 are queued.');
+  else if (health && !online('server0') && !ownStore()) html = banner('server0 is offline. Showing rows merged from server1 and server2. Writes to server0 are queued.');
   $('#payBanner').innerHTML = html;
 }
 const storeChip = (s, compact) => `<span class="chip store s${s}"><i></i>${compact ? s : `Store ${s}`}</span>`;
 
 async function loadPayments() {
   try {
-    payData = await api(`/api/payments?${new URLSearchParams({ ...query, limit: PAGE, offset })}`);
+    payData = await api(`/api/payments?${new URLSearchParams({ ...query, ...(ownStore() && { store: ownStore() }), limit: PAGE, offset })}`);
     payError = null;
   } catch (e) {
     payData = null; payError = e.message;
@@ -173,8 +184,8 @@ function openEditor(row) {
   $('#editorTitle').textContent = row ? `Edit payment #${row.payment_id}` : 'New payment';
   $('#saveBtn').textContent = row ? 'Save changes' : 'Save payment';
   form.customer_name.value = row?.customer_name ?? '';
-  form.store_id.value = row?.store_id ?? '1';
-  form.store_id.disabled = Boolean(row);
+  form.store_id.value = row?.store_id ?? ownStore() ?? '1';
+  form.store_id.disabled = Boolean(row || ownStore()); // fragments can only add to their own store
   form.amount.value = row?.amount ?? '';
   form.payment_date.value = (row?.payment_date ?? localNow()).replace(' ', 'T');
   storeHint();
@@ -201,7 +212,8 @@ async function afterWrite(verb, r) {
 form.addEventListener('submit', async (e) => {
   e.preventDefault();
   clearErrors();
-  const body = Object.fromEntries(new FormData(form)); // disabled store_id is left out on edit
+  const body = Object.fromEntries(new FormData(form)); // disabled store_id is left out
+  if (!editing) body.store_id = form.store_id.value;
   try {
     const r = editing
       ? await api(`/api/payments/${editing.payment_id}`, { method: 'PUT', body: JSON.stringify(body) })
@@ -234,7 +246,7 @@ $('#confirmForm').addEventListener('submit', async (e) => {
 // ---------- node inspector ----------
 async function loadNodes() {
   const q = $('#nodeForm').q.value;
-  const results = await Promise.all(config.nodes.map((id) =>
+  const results = await Promise.all(visibleNodes().map((id) =>
     api(`/api/payments?${new URLSearchParams({ node: id, q, limit: 15 })}`).then((d) => ({ id, rows: d.rows }), (e) => ({ id, error: e.message }))));
   const down = results.filter((r) => r.error).map((r) => r.id);
   const notes = [];
@@ -545,7 +557,7 @@ for (const tab of document.querySelectorAll('[data-tab]')) tab.onclick = () => {
 
 (async () => {
   config = await fetch('/api/config').then((r) => r.json());
-  renderSwitcher(); renderStrip();
+  applyScope(); renderSwitcher(); renderStrip();
   await refreshHealth();
   setInterval(refreshHealth, 5000);
   loadPayments();
