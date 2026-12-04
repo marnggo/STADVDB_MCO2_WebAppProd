@@ -7,8 +7,7 @@ import { pendingSnapshot } from './src/replication.js';
 import { runCase, runningCase, cleanup } from './src/simulation.js';
 import * as db from './src/router.js';
 import { reports } from './src/reports.js';
-import { grantLock, releaseLock } from './src/LockManager.js';
-
+import { grantLock, releaseLock, getLockStatus } from './src/LockManager.js';
 const app = express();
 app.use(express.json());
 app.use(express.static(`${import.meta.dirname}/public`));
@@ -28,8 +27,7 @@ app.get('/api/health', async (req, res) => {
   res.json({ nodes, pendingReplication: snap.total });
 });
 app.get('/api/payments', async (req, res) => res.json(await db.search(session(req), req.query)));
-app.get('/api/payments/:id', async (req, res) => res.json(await db.getById(session(req), id(req))));
-app.post('/api/payments', async (req, res) => res.status(201).json(await db.insertPayment(session(req), req.body ?? {})));
+app.get('/api/payments/:id', async (req, res) => res.json(await db.getByIdLocked(session(req), id(req))));app.post('/api/payments', async (req, res) => res.status(201).json(await db.insertPayment(session(req), req.body ?? {})));
 app.put('/api/payments/:id', async (req, res) => res.json(await db.updatePayment(session(req), id(req), req.body ?? {})));
 app.delete('/api/payments/:id', async (req, res) => res.json(await db.deletePayment(session(req), id(req))));
 app.get('/api/reports', async (req, res) => res.json(await reports(session(req))));
@@ -57,6 +55,12 @@ app.post('/node/locks/acquire', (req, res) => {
   const { paymentID, transID, lockType } = req.body;
   const result = grantLock(paymentID, lockType, transID);
   res.json({ result }); //"GRANTED" or "WAITING"
+})
+
+app.post('/node/locks/status', (req, res) => {
+  const { paymentID, transID } = req.body;
+  const result = getLockStatus(paymentID, transID);
+  res.json({ result });
 })
 
 app.post('/node/locks/release', (req, res) => {

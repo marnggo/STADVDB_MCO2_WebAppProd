@@ -7,6 +7,7 @@ export const CENTRAL = 'server0';
 export const STORE_NODE = { 1: 'server1', 2: 'server2' }; 
 export const NODE_IDS = ['server0', 'server1', 'server2'];
 export const SELF = NODE_IDS.includes(process.env.NODE_ID) ? process.env.NODE_ID : CENTRAL;
+export const NODE_URL = Object.fromEntries(NODE_IDS.map((id) => [id, process.env[`${id.toUpperCase()}_APP_URL`]]));
 
 // simulated crashes (for the failure/recovery demo)
 const simulated = new Set();

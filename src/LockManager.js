@@ -1,69 +1,107 @@
 const lockTable = new Map();
 
+export function getRecord(paymentID){
+    if(!lockTable.has(paymentID))
+        lockTable.set(paymentID, { holders: [], waitingQueue: [] });
+    return lockTable.get(paymentID);
+}
+
+export function cleanup(paymentID, record){
+    if(record.holders.length === 0 && record.waitingQueue.length === 0)
+        lockTable.delete(paymentID);
+}
+
 export function releaseLock(paymentID, transID) {
     const record = lockTable.get(paymentID);
     if(!record) {
         return false;
     }
-    //remove transaction from holders array
-    record.holders = record.holders.filter(
-        h => h.transID !== transID
-    );
-    //grants lock to waiting queue if compatible (first come first serve)
+
+    const before = record.holders.length + record.waitingQueue.length;
+
+    record.holders = record.holders.filter(h => h.transID !== transID);
+    record.waitingQueue = record.waitingQueue.filter(w => w.transID !== transID);
+
+    const removed = before !== record.holders.length + record.waitingQueue.length;
+    
     processWaitingQueue(paymentID, record);
-    return true;
+    cleanup(paymentID, record);
+
+    return removed;
 }
 
 export function processWaitingQueue(paymentID, record) {
-    //TODO: once a lock is released, check if lock in waiting queue can be granted/compatible
-    //if so, push it to the holder array
-    //first come first serve 
+    while(record.waitingQueue.length > 0){
+        const next = record.waitingQueue[0];
 
-    if(record.waitingQueue.length === 0) {
-        return;
-    }
-    const next = record.waitingQueue[0]; 
+        if(!isCompatible(paymentID, next.lockType, next.transID))
+            break;
 
-    if(isCompatible(paymentID, next.lockType)) {
-       record.waitingQueue.shift(); //remove from queue
-       record.holders.push(next); //push to holder array
-       console.log("GRANTED");
+        record.waitingQueue.shift();
+        record.holders = record.holders.filter(h => h.transID !== next.transID);
+        record.holders.push(next);
+        console.log("GRANTED");
     }
 
 }
 
-//should i make the trans id when grantLock is called?
 export function grantLock(paymentID, lockType, transID) {
-    if (!lockTable.has(paymentID)) {
-        lockTable.set(paymentID, {
-            holders: [],
-            waitingQueue: []
-        });
+    const record = getRecord(paymentID);
+
+    if(record.waitingQueue.some(w => w.transID === transID))
+        return "WAITING";
+
+    const held = record.holders.find(h => h.transID === transID);
+
+    if(held){
+        if(held.lockType === "EXCLUSIVE" || lockType === "SHARED")
+            return "GRANTED";
+
+        if(isCompatible(paymentID, "EXCLUSIVE", transID)){
+            held.lockType = "EXCLUSIVE";
+            return "GRANTED";
+        }
+
+        record.waitingQueue.push({ transID, lockType });
+        return "WAITING"
     }
-    
-    const record = lockTable.get(paymentID);
 
-    //if there are no other trans in waiting queue and lock is available, push to holders array
-    if (record.waitingQueue.length === 0 && isCompatible(paymentID, lockType)) {
-        record.holders.push({
-            transID,
-            lockType
-        });
-
+    if(record.waitingQueue.length === 0 && isCompatible(paymentID, lockType, transID)){
+        record.holders.push({ transID, lockType });
         return "GRANTED";
     }
-    //if not available, push to waiting queue
-    record.waitingQueue.push({
-        transID,
-        lockType
-    });
 
-    return "WAITING";
+    record.waitingQueue.push({ transID, lockType });
+    return "WAITING"; 
 }
 
+export function getLockStatus(paymentID, transID){
+    const record = lockTable.get(paymentID);
+    if(!record)
+        return "NONE";
 
-export function isCompatible(paymentID, lockType) {
-   const holders = lockTable.get(paymentID)?.holders ?? [];
+    if(record.waitingQueue.some(w => w.transID === transID))
+        return "WAITING";
+
+    if(record.holders.some(h => h.transID === transID))
+        return "GRANTED";
+    
+    return "NONE";
+}
+
+export function getLockTableSnapshot(){
+    return Object.fromEntries(
+        [...lockTable].map(([paymentID, rec]) => [
+            paymentID, {
+                holders: rec.holders.map(h => ({ ...h })),
+                waitingQueue: rec.waitingQueue.map(w => ({ ...w }))
+            }
+        ])
+    )
+}
+
+export function isCompatible(paymentID, lockType, transID = null) {
+    const holders = (lockTable.get(paymentID)?.holders ?? []).filter(h => h.transID !== transID);
 
     if(holders.length === 0) {
         return true;
