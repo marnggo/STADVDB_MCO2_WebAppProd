@@ -84,6 +84,7 @@ export async function withLock(lock, fn) {
   const transID = lock.transID ?? `${SELF}-${randomUUID()}`;
   try {
     await acquireLock(lock.paymentID, transID, lock.lockType, lock.primaryNode);
+    await sleep(Number(process.env.DEBUG_HOLD_MS || 0)); // for demo
     return await fn();
   } finally {
     await releaseWithRetry(lock.paymentID, transID, lock.primaryNode);
