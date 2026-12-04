@@ -33,6 +33,7 @@ button { cursor: pointer; }
 .pill { display: inline-flex; align-items: center; gap: 8px; padding: 11px 16px; background: var(--card); border: 1px solid var(--line); border-radius: var(--r-pill); font-weight: 500; white-space: nowrap; }
 .switch-btn[aria-expanded="true"] { border-color: var(--ink); }
 .switch-btn .muted { font-weight: 400; }
+.switch-btn:disabled { cursor: default; }
 .sq { flex: none; width: 12px; height: 12px; border-radius: 3px; background: var(--lime); }
 .sq.off { background: none; border: 1.5px solid var(--soft); }
 .menu { position: absolute; right: 0; top: calc(100% + 8px); z-index: 10; width: 300px; padding: 6px; display: grid; gap: 2px; background: var(--card); border: 1px solid var(--line); border-radius: var(--r-toast); box-shadow: var(--shadow); }
