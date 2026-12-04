@@ -5,7 +5,7 @@ import { pools, SELF } from './nodes.js';
 import { randomUUID } from 'node:crypto';
 
 const LEVELS = ['READ UNCOMMITTED', 'READ COMMITTED', 'REPEATABLE READ', 'SERIALIZABLE'];
-export const ISOLATION = 'SERIALIZABLE';
+export const ISOLATION = 'READ UNCOMMITTED';
 if (!LEVELS.includes(ISOLATION)) throw new Error(`ISOLATION_LEVEL must be one of: ${LEVELS.join(', ')}`);
 
 const LOCK_TIMEOUT_MS = Number(process.env.LOCK_TIMEOUT_MS || 15000);
@@ -20,10 +20,12 @@ export async function runTransaction(node, fn, lock = null) {
   let lockRequested = false;
 
   try{
+
+    /*
     if(lock){
       lockRequested = true;
       await acquireLock(lock.paymentID, transID, lock.lockType, lock.primaryNode);
-    }
+    }*/ 
 
   const conn = await pools[node].getConnection();
   try {
@@ -41,9 +43,11 @@ export async function runTransaction(node, fn, lock = null) {
     conn.release();
   }
 } finally {
+
+  /*
   if(lock && lockRequested)
     await releaseWithRetry(lock.paymentID, transID, lock.primaryNode);
-  }
+  }*/ 
 }
 
 async function acquireLock(paymentID, transID, lockType, primaryNode){
