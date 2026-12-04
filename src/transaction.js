@@ -5,7 +5,7 @@ import { pools, SELF } from './nodes.js';
 import { randomUUID } from 'node:crypto';
 
 const LEVELS = ['READ UNCOMMITTED', 'READ COMMITTED', 'REPEATABLE READ', 'SERIALIZABLE'];
-export const ISOLATION = 'READ UNCOMMITTED';
+export const ISOLATION = 'SERIALIZABLE';
 if (!LEVELS.includes(ISOLATION)) throw new Error(`ISOLATION_LEVEL must be one of: ${LEVELS.join(', ')}`);
 
 const LOCK_TIMEOUT_MS = Number(process.env.LOCK_TIMEOUT_MS || 15000);
