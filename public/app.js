@@ -270,12 +270,147 @@ $('#reportsBtn').onclick = async () => {
   }
 };
 
+// ---------- recovery ----------
+const CASES = [
+  { n: 1, title: 'Replication to the central node fails', text: 'server0 crashes while server1 and server2 are saving payments. Their changes commit locally but cannot reach the central node, so they are queued.' },
+  { n: 2, title: 'Central node recovers and missed writes', text: 'server0 restarts and replays the changes it missed, while new payments keep arriving. It serves traffic again only once it has caught up.' },
+  { n: 3, title: 'Replication to a fragment fails', text: 'A fragment crashes while the central node is saving payments. The central node keeps accepting writes and queues the ones for the fragment.' },
+  { n: 4, title: 'Fragment recovers and missed writes', text: 'The fragment restarts and replays what it missed, while writes continue. Outdated and duplicate replays are checked and skipped.' },
+];
+const STATE_CHIP = { ONLINE: 'lime', RECOVERING: 'warn', OFFLINE: 'bad' };
+let recStatus = null, lastSeq = 0, recBusy = false, recTimer = null;
+const logLines = [];
+
+$('#caseGrid').innerHTML = CASES.map((c) => `<article class="card case" data-case="${c.n}">
+  <div class="case-head"><h2>Case ${c.n}: ${c.title}</h2><span class="chip" id="verdict${c.n}" hidden></span></div>
+  <p>${c.text}</p>
+  <div class="case-actions"><button class="btn dark" data-run="${c.n}">Run case ${c.n}</button></div>
+  <div id="caseResult${c.n}"></div>
+</article>`).join('');
+
+function renderRecNodes() {
+  if (!recStatus) return;
+  $('#recNodes').innerHTML = config.nodes.map((id) => {
+    const n = recStatus.nodes[id];
+    const act = n.state === 'ONLINE' ? `<button class="btn soft" data-crash="${id}" ${recBusy ? 'disabled' : ''}>Crash</button>`
+      : n.simulatedDown ? `<button class="btn" data-restart="${id}" ${recBusy ? 'disabled' : ''}>Restart</button>` : '';
+    const last = n.last ? (n.last.ok ? `Last recovery: ${n.last.applied} applied, ${n.last.stale} skipped, ${n.last.ms} ms` : `Last recovery failed: ${esc(n.last.error)}`) : SCOPE[id];
+    return `<article class="node-card">
+      <div class="node-head">${sq(n.state === 'ONLINE')}<span>${id}</span><span class="chip ${STATE_CHIP[n.state]}">${n.state === 'ONLINE' ? 'Online' : n.state === 'RECOVERING' ? 'Recovering' : 'Offline'}</span></div>
+      <div class="node-count"><span class="num${n.queuedTo ? '' : ' off'}">${fmt(n.queuedTo)}</span><span class="unit">change${n.queuedTo === 1 ? '' : 's'} waiting to reach this node</span></div>
+      <div class="node-foot"><span>${n.queuedFrom ? `${fmt(n.queuedFrom)} stored here for another node. ` : ''}${last}</span>${act}</div>
+    </article>`;
+  }).join('');
+}
+function renderQueue() {
+  const p = recStatus?.pending;
+  if (!p) return;
+  const parts = [];
+  if (p.unreadable.length) parts.push(`${list(p.unreadable)} can’t be read right now, so its share of the queue isn’t shown.`);
+  $('#queueMeta').textContent = p.total ? `${fmt(p.total)} change${p.total === 1 ? '' : 's'} waiting. ${parts.join(' ')}` : `Nothing is waiting. Every committed change has reached both copies. ${parts.join(' ')}`;
+  $('#queueBody').innerHTML = p.entries.length ? `<table class="mini"><thead><tr><th>Stored on</th><th>Waiting to reach</th><th>Payment</th><th>Change</th><th class="right">Attempts</th><th>Last error</th></tr></thead><tbody>${p.entries.map((e) =>
+    `<tr><td>${esc(e.source)}</td><td>${esc(e.target_node)}</td><td class="id">#${esc(e.payment_id)}</td><td>${e.change_type === 'delete' ? 'Delete' : 'Save'}</td><td class="right">${e.attempts}</td><td class="id">${esc(e.last_error || '')}</td></tr>`).join('')}</tbody></table>${p.total > p.entries.length ? `<p class="note">Showing the first ${p.entries.length}.</p>` : ''}` : '';
+}
+function renderRecBanner() {
+  const down = config.nodes.filter((id) => recStatus?.nodes[id].state === 'OFFLINE');
+  const rec = config.nodes.filter((id) => recStatus?.nodes[id].state === 'RECOVERING');
+  const msgs = [];
+  if (down.length) msgs.push(`${list(down)} ${down.length > 1 ? 'are' : 'is'} offline. Reads fall back to the other copy and writes to ${down.length > 1 ? 'them are' : 'it is'} queued.`);
+  if (rec.length) msgs.push(`${list(rec)} ${rec.length > 1 ? 'are' : 'is'} replaying missed changes and isn’t serving requests yet.`);
+  $('#recBanner').innerHTML = banner(msgs.join(' '));
+}
+function appendEvents(events) {
+  for (const e of events) logLines.push(`${e.at.slice(11, 23)}  ${e.kind.padEnd(8)} ${(e.node || '').padEnd(8)} ${e.msg}`);
+  if (logLines.length > 250) logLines.splice(0, logLines.length - 250);
+  const el = $('#eventLog'), stick = el.scrollTop + el.clientHeight >= el.scrollHeight - 24;
+  el.textContent = logLines.join('\n');
+  if (stick) el.scrollTop = el.scrollHeight;
+}
+async function refreshRecovery() {
+  try {
+    const [st, ev] = await Promise.all([api('/api/recovery/status'), api(`/api/recovery/events?since=${lastSeq}`)]);
+    recStatus = st; recBusy = Boolean(st.runningCase);
+    lastSeq = ev.lastSeq; appendEvents(ev.events);
+    renderRecNodes(); renderQueue(); renderRecBanner();
+    for (const b of document.querySelectorAll('#tab-recovery [data-run], #runAllBtn, #cleanupBtn')) b.disabled = recBusy;
+  } catch (e) { $('#recBanner').innerHTML = banner(e.message, 'error'); }
+}
+function loadRecovery() {
+  lastSeq = 0; logLines.length = 0;
+  refreshRecovery();
+  clearInterval(recTimer);
+  recTimer = setInterval(() => { if ($('#tab-recovery').hidden) clearInterval(recTimer); else refreshRecovery(); }, 1500);
+}
+
+const WRITE_LABEL = { insert: 'Insert', update: 'Update', 'update (probe)': 'Update' };
+function renderCase(r) {
+  const n = r.case;
+  $(`#verdict${n}`).hidden = false;
+  $(`#verdict${n}`).className = `chip ${r.pass ? 'lime' : 'bad'}`;
+  $(`#verdict${n}`).textContent = r.pass ? 'All checks passed' : 'Checks failed';
+  const writes = r.writes ?? [];
+  const trace = r.steps.map((s) => `${String(s.t).padStart(5)} ms  ${s.kind.padEnd(9)} ${s.text}`).join('\n');
+  $(`#caseResult${n}`).innerHTML = `
+    <ul class="checks">${r.checks.map((c) => `<li><span class="mark${c.pass ? '' : ' bad'}"></span><span><b>${esc(c.label)}</b><small>${esc(c.detail)}</small></span></li>`).join('')}</ul>
+    <details><summary>Step-by-step trace (${(r.durationMs / 1000).toFixed(1)} s)</summary><pre class="log">${esc(trace)}</pre></details>
+    ${writes.length ? `<details><summary>Concurrent writes (${writes.length})</summary><table class="mini"><thead><tr><th>From</th><th>Operation</th><th>Payment</th><th>Committed on</th><th>Copy</th></tr></thead><tbody>${writes.map((w) =>
+      `<tr><td>${esc(w.session)}</td><td>${WRITE_LABEL[w.label] ?? esc(w.label)}</td><td class="id">${w.ok ? `#${w.id}` : ''}</td><td>${w.ok ? esc(w.primary) : `<span class="danger">${esc(w.error)}</span>`}</td><td>${!w.ok ? '' : w.failed.length ? `<span class="chip warn">Queued for ${esc(w.failed[0])}</span>` : `<span class="chip lime">Copied to ${esc(w.replicated[0])}</span>`}</td></tr>`).join('')}</tbody></table></details>` : ''}`;
+  $(`#caseResult${n}`).scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
+}
+async function runCase(n) {
+  $(`#caseResult${n}`).innerHTML = '<p class="note">Running. Watch the node cards and the event log update live.</p>';
+  $(`#verdict${n}`).hidden = true;
+  recBusy = true; refreshRecovery();
+  try {
+    const r = await api(`/api/recovery/cases/${n}`, { method: 'POST', body: JSON.stringify({ node: $('#fragSel').value }) });
+    renderCase(r);
+    return r;
+  } catch (e) {
+    $(`#caseResult${n}`).innerHTML = banner(e.message, 'error');
+  } finally { await refreshRecovery(); refreshHealth(); }
+}
+$('#caseGrid').onclick = (e) => { const n = e.target.dataset.run; if (n) runCase(Number(n)); };
+$('#runAllBtn').onclick = async () => {
+  for (const c of CASES) { const r = await runCase(c.n); if (!r) break; }
+  toast('Finished running the four cases.');
+};
+$('#recNodes').onclick = async (e) => {
+  const { crash, restart } = e.target.dataset;
+  try {
+    if (crash) { await api(`/api/recovery/crash/${crash}`, { method: 'POST' }); toast(`${crash} crashed. Writes for it are now queued.`, 'warning'); }
+    if (restart) {
+      const { report } = await api(`/api/recovery/restart/${restart}`, { method: 'POST' });
+      toast(report ? `${restart} recovered: ${report.applied} change${report.applied === 1 ? '' : 's'} replayed.` : `${restart} restarted.`);
+    }
+  } catch (err) { toast(err.message, 'error'); }
+  refreshRecovery(); refreshHealth();
+};
+$('#verifyBtn').onclick = async () => {
+  const card = $('#recVerify');
+  card.hidden = false; card.innerHTML = '<h2>Synchronization check</h2><p class="meta">Checking…</p>';
+  try {
+    const v = await api('/api/recovery/verify');
+    const sum = (x) => x ? `<span class="mono">${fmt(x.rows)} rows, ${esc(x.total)}, crc ${esc(x.checksum)}</span>` : '<span class="muted">unreachable</span>';
+    const chip = (s) => s === 'IN_SYNC' ? '<span class="chip lime">In sync</span>' : s === 'DIVERGED' ? '<span class="chip bad">Diverged</span>' : '<span class="chip warn">Can’t verify</span>';
+    card.innerHTML = `<h2>Synchronization check</h2><p class="meta">${esc(v.verdict)}</p>
+      <table class="mini"><thead><tr><th>Store</th><th>server0 (central)</th><th>Fragment</th><th>Result</th></tr></thead><tbody>${v.stores.map((s) =>
+        `<tr><td>${s.store}</td><td>${sum(s.central)}</td><td>${esc(s.fragment)}: ${sum(s.copy)}</td><td>${chip(s.status)}${s.differences.length ? `<div class="note">${s.differences.map((d) => `#${d.payment_id} ${esc(d.issue)}`).join(', ')}</div>` : ''}</td></tr>`).join('')}</tbody></table>`;
+  } catch (e) { card.innerHTML = `<h2>Synchronization check</h2>${banner(e.message, 'error')}`; }
+};
+$('#cleanupBtn').onclick = async () => {
+  try { const { removed } = await api('/api/recovery/cleanup', { method: 'POST' }); toast(`Removed ${removed} test row${removed === 1 ? '' : 's'}.`); }
+  catch (e) { toast(e.message, 'error'); }
+  refreshRecovery(); refreshHealth();
+};
+
 // ---------- tabs + boot ----------
 for (const tab of document.querySelectorAll('[data-tab]')) tab.onclick = () => {
   for (const t of document.querySelectorAll('[data-tab]')) t.setAttribute('aria-selected', t === tab);
   for (const s of document.querySelectorAll('main > section')) s.hidden = s.id !== `tab-${tab.dataset.tab}`;
+  if (tab.dataset.tab === 'payments') loadPayments();
   if (tab.dataset.tab === 'nodes') loadNodes();
   if (tab.dataset.tab === 'reports' && !$('#reportList').children.length) $('#reportsBtn').click();
+  if (tab.dataset.tab === 'recovery') loadRecovery();
 };
 
 (async () => {

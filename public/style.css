@@ -127,6 +127,28 @@ td.actions .btn + .btn { margin-left: 6px; }
 .report .meta { margin: 0; font-size: 13px; color: var(--muted); }
 .report pre { margin: 10px 0 0; padding: 16px; overflow-x: auto; background: var(--surface); border-radius: var(--r-toast); font: 13px/1.5 var(--mono); }
 
+/* ---- recovery ---- */
+.case-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(440px, 100%), 1fr)); gap: 16px; align-items: start; }
+.case { display: grid; gap: 14px; padding: 24px; }
+.case-head { display: flex; align-items: center; gap: 10px; }
+.case-head h2 { flex: 1; margin: 0; font-size: 18px; font-weight: 600; letter-spacing: -.005em; }
+.case > p { margin: 0; color: var(--muted); }
+.case-actions { display: flex; align-items: center; gap: 8px; }
+.checks { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.checks li { display: flex; align-items: flex-start; gap: 10px; }
+.checks .mark { flex: none; width: 12px; height: 12px; margin-top: 4px; border-radius: 3px; background: var(--lime-strong); }
+.checks .mark.bad { background: var(--error-mark); }
+.checks b { display: block; font-weight: 500; }
+.checks small { font-size: 13px; color: var(--muted); }
+.case details { border-top: 1px solid var(--line); padding-top: 8px; }
+.case summary { padding: 4px 0; font-weight: 500; cursor: pointer; }
+pre.log { max-height: 280px; margin: 10px 0 0; padding: 16px; overflow: auto; background: var(--surface); border-radius: var(--r-toast); font: 12.5px/1.55 var(--mono); }
+.case pre.log { max-height: 240px; }
+.report table.mini { margin-top: 8px; }
+.mono { font-family: var(--mono); font-size: 12.5px; }
+.node-foot .btn { margin-left: auto; padding: 6px 14px; }
+.chip.warn { background: var(--warn-soft); color: var(--warn); }
+
 /* ---- dialogs ---- */
 dialog { width: min(480px, calc(100vw - 32px)); padding: 28px; border: 0; border-radius: var(--r-dialog); background: var(--card); color: var(--ink); box-shadow: var(--shadow); }
 dialog::backdrop { background: rgb(29 30 33 / .4); }
@@ -164,4 +186,57 @@ dialog form { display: grid; gap: 20px; }
   h1 { font-size: 40px; }
   .controls, .search { width: 100%; }
   .table-card { padding: 8px 16px; }
+}
+
+/* ---- recovery case layout overflow fix ---- */
+
+/* Allow recovery cards and their grid children to shrink */
+.case-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.case-grid > .case {
+    min-width: 0;
+    width: 100%;
+    max-width: 100%;
+}
+
+/* Important: constrain every direct child of the case grid */
+.case > * {
+    min-width: 0;
+    max-width: 100%;
+}
+
+/* Constrain the dynamically generated results container */
+.case [id^="caseResult"] {
+    min-width: 0;
+    width: 100%;
+    max-width: 100%;
+}
+
+/* Keep the expandable trace within its card */
+.case details {
+    display: block;
+    min-width: 0;
+    width: 100%;
+    max-width: 100%;
+}
+
+/* Scroll long trace lines inside the trace itself */
+.case pre.log {
+    display: block;
+    min-width: 0;
+    width: 100%;
+    max-width: 100%;
+    box-sizing: border-box;
+    overflow-x: auto;
+    overflow-y: auto;
+    white-space: pre;
+}
+
+/* Stack the cards on smaller screens */
+@media (max-width: 900px) {
+    .case-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
 }

@@ -17,6 +17,7 @@
       <button role="tab" aria-selected="true" data-tab="payments">Payments</button>
       <button role="tab" aria-selected="false" data-tab="nodes">Node inspector</button>
       <button role="tab" aria-selected="false" data-tab="reports">Reports</button>
+      <button role="tab" aria-selected="false" data-tab="recovery">Recovery</button>
     </nav>
     <div class="switcher">
       <button class="pill switch-btn" id="switchBtn" aria-haspopup="menu" aria-expanded="false" aria-controls="nodeMenu">
@@ -93,6 +94,38 @@
         </div>
       </div>
       <div class="report-list" id="reportList"></div>
+    </section>
+
+    <section class="view" id="tab-recovery" hidden>
+      <div class="heading">
+        <div><p class="context">Failure and recovery</p><h1>Recovery</h1></div>
+        <div class="controls">
+          <label class="pill select">
+            <span class="sr-only">Fragment used by cases 3 and 4</span>
+            <select id="fragSel"><option value="server2">Fragment: server2</option><option value="server1">Fragment: server1</option></select>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+          </label>
+          <button class="btn" id="verifyBtn">Check sync</button>
+          <button class="btn" id="cleanupBtn">Remove test rows</button>
+          <button class="btn primary" id="runAllBtn">Run all four cases
+            <span class="plus" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></span>
+          </button>
+        </div>
+      </div>
+      <div id="recBanner"></div>
+      <div class="node-strip" id="recNodes"></div>
+      <article class="card report" id="recVerify" hidden></article>
+      <div class="case-grid" id="caseGrid"></div>
+      <article class="card report">
+        <h2>Replication queue</h2>
+        <p class="meta" id="queueMeta">Changes committed on one node that the other copy has not applied yet.</p>
+        <div id="queueBody"></div>
+      </article>
+      <article class="card report">
+        <h2>Live event log</h2>
+        <p class="meta">Node state changes, queued writes, replays and verification, as they happen.</p>
+        <pre class="log" id="eventLog" tabindex="0" aria-label="Event log"></pre>
+      </article>
     </section>
   </main>
 </div>
