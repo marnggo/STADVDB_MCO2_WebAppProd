@@ -16,12 +16,16 @@ let pending = 0;
 const lastRows = {};        // last known row count per node
 let offset = 0, query = {}, rowsById = {}, editing = null, deleting = null, payError = null, payData = null;
 
-const session = () => (config.nodes.includes(localStorage.getItem('sessionNode')) ? localStorage.getItem('sessionNode') : config.self);
+// The server1/server2 apps are locked to their own node; only the central app can switch.
+const session = () => (OWN_STORE[config.self] || !config.nodes.includes(localStorage.getItem('sessionNode')) ? config.self : localStorage.getItem('sessionNode'));
 const online = (id) => Boolean(health?.[id]?.online);
 const ownStore = () => OWN_STORE[session()]; // undefined for the central node
 const visibleNodes = () => (ownStore() ? [session()] : config.nodes);
 function applyScope() {
   const own = ownStore();
+  const locked = Boolean(OWN_STORE[config.self]);
+  $('#switchBtn').disabled = locked;
+  $('#switchBtn svg').toggleAttribute('hidden', locked);
   $('#searchForm').store.closest('label').hidden = Boolean(own);
   const reportsTab = $('[data-tab="reports"]');
   reportsTab.hidden = Boolean(own); // reports cover every store
