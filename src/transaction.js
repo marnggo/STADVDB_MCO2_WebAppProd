@@ -33,6 +33,8 @@ export async function runTransaction(node, fn, lock = null) {
     await conn.beginTransaction();
 
     const result = await fn(conn);
+    await new Promise(resolve => setTimeout(resolve, 3000));
+    
     await conn.commit();
 
     return result;
