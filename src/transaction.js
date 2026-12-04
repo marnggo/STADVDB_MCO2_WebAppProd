@@ -22,10 +22,10 @@ export async function runTransaction(node, fn, lock = null) {
   try{
 
   
-   /* if(lock){
+    if(lock){
       lockRequested = true;
       await acquireLock(lock.paymentID, transID, lock.lockType, lock.primaryNode);
-    }*/ 
+    }
 
   const conn = await pools[node].getConnection();
   try {
@@ -47,8 +47,8 @@ export async function runTransaction(node, fn, lock = null) {
 } finally {
 
   
-  //if(lock && lockRequested)
-    //await releaseWithRetry(lock.paymentID, transID, lock.primaryNode);
+  if(lock && lockRequested)
+    await releaseWithRetry(lock.paymentID, transID, lock.primaryNode);
   }
 }
 
