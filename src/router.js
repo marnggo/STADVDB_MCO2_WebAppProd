@@ -39,10 +39,13 @@ const retryDeadlock = async (fn) => {
 };
 
 function replicatedWrite(session, store, primaryOp, paymentID = null) {
-  if (paymentID == null) return writeAndReplicate(session, store, primaryOp);
+  //if (paymentID == null) return writeAndReplicate(session, store, primaryOp);
+  return writeAndReplicate(session, store, primaryOp);
+  
+  /*
   return withLock(
     { paymentID, lockType: 'EXCLUSIVE', primaryNode: NODE_URL[STORE_NODE[store]] },
-    () => writeAndReplicate(session, store, primaryOp));
+    () => writeAndReplicate(session, store, primaryOp));*/
 }
 
 // Write path (log first, then deliver):
