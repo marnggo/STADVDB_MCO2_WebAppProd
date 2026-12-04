@@ -403,6 +403,135 @@ $('#cleanupBtn').onclick = async () => {
   refreshRecovery(); refreshHealth();
 };
 
+// ---------- concurrency ----------
+// Each transaction is a real request sent "as" a node (X-Node); the backend takes SHARED/EXCLUSIVE locks
+// on the row's primary node (primary-copy 2PL) before touching the database.
+const CC_CASES = [
+  { n: 1, title: 'Concurrent reads', text: 'server0, server1 and server2 read the same payment at once. Shared locks are compatible, so nobody waits.' },
+  { n: 2, title: 'One writer, two readers', text: 'server1 updates the payment (exclusive lock) while server0 and server2 read it. The readers wait, then see the committed value.' },
+  { n: 3, title: 'Three concurrent writers', text: 'server1, server2 and server0 update the same payment. Exclusive locks run them one at a time, in arrival order, with no lost update.' },
+];
+const ccSleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const ccNow = () => localNow().replace('T', ' ');
+let ccBusy = false;
+
+$('#ccGrid').innerHTML = CC_CASES.map((c) => `<article class="card case" data-cc="${c.n}">
+  <div class="case-head"><h2>Case ${c.n}: ${c.title}</h2><span class="chip" id="ccVerdict${c.n}" hidden></span></div>
+  <p>${c.text}</p>
+  <div class="case-actions"><button class="btn dark" data-ccrun="${c.n}">Run case ${c.n}</button></div>
+  <div id="ccResult${c.n}"></div>
+</article>`).join('');
+
+// One transaction from a given node; records when it started and finished relative to t0.
+async function ccTx(t0, node, op, id, body) {
+  const start = performance.now() - t0;
+  try {
+    const r = await api(`/api/payments/${id}`, { method: op === 'write' ? 'PUT' : 'GET', cache: 'no-store', headers: { 'X-Node': node }, body: body && JSON.stringify(body) });
+    return { node, op, ok: true, start, end: performance.now() - t0, amount: (r.row ?? r).amount, primary: r.primary };
+  } catch (e) {
+    return { node, op, ok: false, start, end: performance.now() - t0, error: e.message };
+  }
+}
+async function ccSeed(n) {
+  const r = await api('/api/payments', { method: 'POST', headers: { 'X-Node': 'server0' }, body: JSON.stringify({ customer_name: `SIM-Case${n}`, store_id: 1, amount: '10.00', payment_date: ccNow() }) });
+  return r.row.payment_id;
+}
+const ccWrite = (id, n, amount) => ({ customer_name: `SIM-Case${n}`, amount, payment_date: ccNow() });
+const ccCheck = (label, pass, detail) => ({ label, pass: Boolean(pass), detail });
+
+// Read the row straight from each node that should hold a copy and compare.
+async function ccReplicas(id) {
+  const nodes = ['server0', STORE_NODE[1]];
+  const rows = await Promise.all(nodes.map((node) => api(`/api/payments?node=${node}&id=${id}`).then((r) => r.rows[0], () => null)));
+  const vals = rows.map((r) => (r ? `${r.customer_name} ${r.amount}` : 'missing'));
+  return ccCheck('Every copy holds the same committed row', rows.every(Boolean) && new Set(vals).size === 1, nodes.map((nd, i) => `${nd}: ${vals[i]}`).join(', '));
+}
+
+const CC_RUN = {
+  1: async (id) => {
+    const t0 = performance.now();
+    const txs = await Promise.all(config.nodes.map((n) => ccTx(t0, n, 'read', id)));
+    return { txs, checks: [
+      ccCheck('All three reads succeeded', txs.every((t) => t.ok), txs.map((t) => `${t.node}: ${t.ok ? 'ok' : t.error}`).join(', ')),
+      ccCheck('All three returned the same value', new Set(txs.map((t) => t.amount)).size === 1, txs.map((t) => t.amount).join(', ')),
+      ccCheck('Readers did not wait for each other (their locks overlapped)', Math.max(...txs.map((t) => t.start)) < Math.min(...txs.map((t) => t.end)), 'every read was in flight at the same time'),
+    ] };
+  },
+  2: async (id, n) => {
+    const t0 = performance.now();
+    const w = ccTx(t0, 'server1', 'write', id, ccWrite(id, n, '99.00'));
+    await ccSleep(500); // readers arrive while the writer holds its lock
+    const [writer, ...readers] = await Promise.all([w, ccTx(t0, 'server0', 'read', id), ccTx(t0, 'server2', 'read', id)]);
+    return { txs: [writer, ...readers], checks: [
+      ccCheck('Writer and both readers succeeded', writer.ok && readers.every((r) => r.ok), [writer, ...readers].map((t) => `${t.node}: ${t.ok ? 'ok' : t.error}`).join(', ')),
+      ccCheck('Readers finished after the writer (they waited for its lock)', readers.every((r) => r.end > writer.end), readers.map((r) => `${r.node} +${Math.round(r.end - writer.end)} ms`).join(', ')),
+      ccCheck('Readers saw the committed 99.00, not the old 10.00 (no dirty or stale read)', readers.every((r) => Number(r.amount) === 99), readers.map((r) => `${r.node}: ${r.amount}`).join(', ')),
+    ] };
+  },
+  3: async (id, n) => {
+    const order = [['server1', '11.00'], ['server2', '22.00'], ['server0', '33.00']];
+    const t0 = performance.now(), ps = [];
+    for (const [node, amount] of order) { ps.push(ccTx(t0, node, 'write', id, ccWrite(id, n, amount))); await ccSleep(300); }
+    const txs = await Promise.all(ps);
+    const finish = [...txs].sort((a, b) => a.end - b.end).map((t) => t.node);
+    const final = await api(`/api/payments/${id}`, { headers: { 'X-Node': 'server0' } }).catch(() => ({}));
+    return { txs, checks: [
+      ccCheck('All three writes succeeded', txs.every((t) => t.ok), txs.map((t) => `${t.node}: ${t.ok ? 'ok' : t.error}`).join(', ')),
+      ccCheck('Writers finished in arrival order', finish.join() === order.map((o) => o[0]).join(), finish.join(' → ')),
+      ccCheck('Final value is the last writer’s 33.00 (no lost update)', Number(final.amount) === 33, `final amount ${final.amount}`),
+    ] };
+  },
+};
+
+function ccTimeline(txs) {
+  const max = Math.max(...txs.map((t) => t.end));
+  return `<div class="timeline">${txs.map((t) => `<div class="tl-row"><span class="tl-label">${esc(t.node)} <small>${t.op}</small></span>
+    <span class="tl-track"><i class="tl-bar ${t.op}${t.ok ? '' : ' bad'}" style="left:${(t.start / max) * 100}%;width:${Math.max(((t.end - t.start) / max) * 100, 1)}%"></i></span>
+    <span class="tl-ms">${Math.round(t.start)}–${Math.round(t.end)} ms</span></div>`).join('')}
+    <p class="note">Bars show when each transaction was in flight. Waiting for a lock stretches a bar; serialized writers line up end to end.</p></div>`;
+}
+async function ccRun(n) {
+  const out = $(`#ccResult${n}`), verdict = $(`#ccVerdict${n}`);
+  out.innerHTML = '<p class="note">Running. Locks are requested from the row’s primary node.</p>';
+  verdict.hidden = true;
+  try {
+    const id = await ccSeed(n);
+    const { txs, checks } = await CC_RUN[n](id, n);
+    checks.push(await ccReplicas(id));
+    const pass = checks.every((c) => c.pass);
+    verdict.hidden = false; verdict.className = `chip ${pass ? 'lime' : 'bad'}`; verdict.textContent = pass ? 'All checks passed' : 'Checks failed';
+    out.innerHTML = `<p class="note">Test row #${id} (store 1, starts at 10.00)</p>${ccTimeline(txs)}
+      <ul class="checks">${checks.map((c) => `<li><span class="mark${c.pass ? '' : ' bad'}"></span><span><b>${esc(c.label)}</b><small>${esc(c.detail)}</small></span></li>`).join('')}</ul>`;
+    return pass;
+  } catch (e) { out.innerHTML = banner(e.message, 'error'); return null; }
+}
+function ccLock(on) {
+  ccBusy = on;
+  for (const b of document.querySelectorAll('[data-ccrun], #ccRunAllBtn')) b.disabled = on;
+}
+$('#ccGrid').onclick = async (e) => { const n = e.target.dataset.ccrun; if (!n || ccBusy) return; ccLock(true); await ccRun(Number(n)); ccLock(false); refreshHealth(); };
+$('#ccRunAllBtn').onclick = async () => {
+  ccLock(true);
+  for (const c of CC_CASES) if ((await ccRun(c.n)) === null) break;
+  ccLock(false); refreshHealth();
+  toast('Finished running the three cases.');
+};
+$('#ccVerifyBtn').onclick = async () => {
+  const card = $('#ccVerify');
+  card.hidden = false; card.innerHTML = '<h2>Consistency check</h2><p class="meta">Comparing the central node with both fragments…</p>';
+  try {
+    const v = await api('/api/recovery/verify');
+    const sum = (x) => x ? `<span class="mono">${fmt(x.rows)} rows, ${esc(x.total)}, crc ${esc(x.checksum)}</span>` : '<span class="muted">unreachable</span>';
+    const chip = (s) => s === 'IN_SYNC' ? '<span class="chip lime">Consistent</span>' : s === 'DIVERGED' ? '<span class="chip bad">Diverged</span>' : '<span class="chip warn">Can’t verify</span>';
+    card.innerHTML = `<h2>Consistency check</h2><p class="meta">${esc(v.verdict)}</p>
+      <table class="mini"><thead><tr><th>Store</th><th>server0 (central)</th><th>Fragment</th><th>Result</th></tr></thead><tbody>${v.stores.map((s) =>
+        `<tr><td>${s.store}</td><td>${sum(s.central)}</td><td>${esc(s.fragment)}: ${sum(s.copy)}</td><td>${chip(s.status)}</td></tr>`).join('')}</tbody></table>`;
+  } catch (e) { card.innerHTML = `<h2>Consistency check</h2>${banner(e.message, 'error')}`; }
+};
+function loadConcurrency() {
+  $('#ccContext').textContent = `Primary-copy 2PL · ${config.isolation}`;
+}
+
 // ---------- tabs + boot ----------
 for (const tab of document.querySelectorAll('[data-tab]')) tab.onclick = () => {
   for (const t of document.querySelectorAll('[data-tab]')) t.setAttribute('aria-selected', t === tab);
@@ -410,6 +539,7 @@ for (const tab of document.querySelectorAll('[data-tab]')) tab.onclick = () => {
   if (tab.dataset.tab === 'payments') loadPayments();
   if (tab.dataset.tab === 'nodes') loadNodes();
   if (tab.dataset.tab === 'reports' && !$('#reportList').children.length) $('#reportsBtn').click();
+  if (tab.dataset.tab === 'concurrency') loadConcurrency();
   if (tab.dataset.tab === 'recovery') loadRecovery();
 };
 

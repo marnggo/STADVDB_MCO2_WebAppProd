@@ -240,3 +240,13 @@ dialog form { display: grid; gap: 20px; }
         grid-template-columns: minmax(0, 1fr);
     }
 }
+/* ---- concurrency timeline ---- */
+.timeline { display: grid; gap: 8px; }
+.tl-row { display: grid; grid-template-columns: 110px 1fr 110px; align-items: center; gap: 10px; }
+.tl-label { font-weight: 500; }
+.tl-label small { color: var(--muted); font-weight: 400; }
+.tl-track { position: relative; height: 14px; background: var(--chip); border-radius: 4px; }
+.tl-bar { position: absolute; top: 0; bottom: 0; border-radius: 4px; background: var(--lime-strong); }
+.tl-bar.write { background: var(--dark); }
+.tl-bar.bad { background: var(--error-mark); }
+.tl-ms { font: 12px var(--mono); color: var(--muted); text-align: right; }

@@ -17,6 +17,7 @@
       <button role="tab" aria-selected="true" data-tab="payments">Payments</button>
       <button role="tab" aria-selected="false" data-tab="nodes">Node inspector</button>
       <button role="tab" aria-selected="false" data-tab="reports">Reports</button>
+      <button role="tab" aria-selected="false" data-tab="concurrency">Concurrency</button>
       <button role="tab" aria-selected="false" data-tab="recovery">Recovery</button>
     </nav>
     <div class="switcher">
@@ -94,6 +95,21 @@
         </div>
       </div>
       <div class="report-list" id="reportList"></div>
+    </section>
+
+    <section class="view" id="tab-concurrency" hidden>
+      <div class="heading">
+        <div><p class="context" id="ccContext">Concurrency control</p><h1>Concurrency</h1></div>
+        <div class="controls">
+          <button class="btn" id="ccVerifyBtn">Check consistency</button>
+          <button class="btn primary" id="ccRunAllBtn">Run all three cases
+            <span class="plus" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></span>
+          </button>
+        </div>
+      </div>
+      <div id="ccBanner"></div>
+      <article class="card report" id="ccVerify" hidden></article>
+      <div class="case-grid" id="ccGrid"></div>
     </section>
 
     <section class="view" id="tab-recovery" hidden>
