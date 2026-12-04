@@ -1,7 +1,7 @@
 // Query router
 
-import { pools, TABLE, COLS, CENTRAL, STORE_NODE, isDown } from './nodes.js';
-import { runTransaction } from './transaction.js';
+import { pools, TABLE, COLS, CENTRAL, STORE_NODE, NODE_URL, isDown } from './nodes.js';
+import { runTransaction, withLock } from './transaction.js';
 import { onReplicationFailure } from './recovery.js';
 
 export function httpError(status, message) {
@@ -40,8 +40,15 @@ export function applyChange(node, { type, row }) {
       [row.payment_id, row.customer_name, row.store_id, row.amount, row.payment_date]));
 }
 
+function replicatedWrite(session, store, primaryOp, paymentID = null) {
+  if (paymentID == null) return writeAndReplicate(session, store, primaryOp);
+  return withLock(
+    { paymentID, lockType: 'EXCLUSIVE', primaryNode: NODE_URL[STORE_NODE[store]] },
+    () => writeAndReplicate(session, store, primaryOp));
+}
+
 // primaryOp(conn) runs inside a transaction on the first reachable node and returns a change record (or null = not found).
-async function replicatedWrite(session, store, primaryOp) {
+async function writeAndReplicate(session, store, primaryOp) {
   const nodes = planWrite(session, store);
   const offline = [];
   for (const primary of nodes) {
@@ -117,6 +124,13 @@ export async function getById(session, id) {
   return rows[0];
 }
 
+export async function getByIdLocked(session, id) {
+  const { store_id } = await getById(session, id);
+  return withLock(
+    { paymentID: id, lockType: 'SHARED', primaryNode: NODE_URL[STORE_NODE[store_id]] },
+    () => getById(session, id));
+}
+
 export function insertPayment(session, body) {
   const data = parsePayment(body);
   return replicatedWrite(session, data.store_id, async (conn) => {
@@ -139,7 +153,7 @@ export async function updatePayment(session, id, body) {
       `UPDATE ${TABLE} SET customer_name = ?, amount = ?, payment_date = ? WHERE payment_id = ?`,
       [row.customer_name, row.amount, row.payment_date, id]);
     return r.affectedRows ? { type: 'upsert', row } : null;
-  });
+  }, id);
 }
 
 export async function deletePayment(session, id) {
@@ -147,5 +161,5 @@ export async function deletePayment(session, id) {
   return replicatedWrite(session, current.store_id, async (conn) => {
     const [r] = await conn.query(`DELETE FROM ${TABLE} WHERE payment_id = ?`, [id]);
     return r.affectedRows ? { type: 'delete', row: current } : null;
-  });
+  }, id);
 }

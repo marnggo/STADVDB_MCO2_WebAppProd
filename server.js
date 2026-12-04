@@ -4,8 +4,7 @@ import { ISOLATION } from './src/transaction.js';
 import { pending } from './src/recovery.js';
 import * as db from './src/router.js';
 import { reports } from './src/reports.js';
-import { grantLock, releaseLock } from './src/LockManager.js';
-
+import { grantLock, releaseLock, getLockStatus } from './src/LockManager.js';
 const app = express();
 app.use(express.json());
 app.use(express.static(`${import.meta.dirname}/public`));
@@ -21,8 +20,7 @@ const id = (req) => {
 app.get('/api/config', (req, res) => res.json({ self: SELF, nodes: NODE_IDS, isolation: ISOLATION }));
 app.get('/api/health', async (req, res) => res.json({ nodes: await health(), pendingReplication: pending.length }));
 app.get('/api/payments', async (req, res) => res.json(await db.search(session(req), req.query)));
-app.get('/api/payments/:id', async (req, res) => res.json(await db.getById(session(req), id(req))));
-app.post('/api/payments', async (req, res) => res.status(201).json(await db.insertPayment(session(req), req.body ?? {})));
+app.get('/api/payments/:id', async (req, res) => res.json(await db.getByIdLocked(session(req), id(req))));app.post('/api/payments', async (req, res) => res.status(201).json(await db.insertPayment(session(req), req.body ?? {})));
 app.put('/api/payments/:id', async (req, res) => res.json(await db.updatePayment(session(req), id(req), req.body ?? {})));
 app.delete('/api/payments/:id', async (req, res) => res.json(await db.deletePayment(session(req), id(req))));
 app.get('/api/reports', async (req, res) => res.json(await reports(session(req))));
@@ -31,8 +29,14 @@ app.get('/api/replication/pending', (req, res) => res.json(pending));
 //lock requests
 app.post('/node/locks/acquire', (req, res) => {
   const { paymentID, transID, lockType } = req.body;
-  const result = grantLock(paymentID, transID, lockType);
+  const result = grantLock(paymentID, lockType, transID);
   res.json({ result }); //"GRANTED" or "WAITING"
+})
+
+app.post('/node/locks/status', (req, res) => {
+  const { paymentID, transID } = req.body;
+  const result = getLockStatus(paymentID, transID);
+  res.json({ result });
 })
 
 app.post('/node/locks/release', (req, res) => {
