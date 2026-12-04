@@ -1,5 +1,5 @@
 // (Failure & Recovery)
-import { pools, TABLE, CENTRAL, STORE_NODE, NODE_IDS, isDown, simulateDown, simulateUp, isSimulatedDown } from './nodes.js';
+import { pools, TABLE, CENTRAL, STORE_NODE, NODE_IDS, NODE_URL, SELF, isDown, simulateDown, simulateUp, isSimulatedDown } from './nodes.js';
 import { state, nodeState, isAvailable, setState, markDown, event } from './cluster.js';
 import { flush, pendingSnapshot } from './replication.js';
 
@@ -89,16 +89,33 @@ export async function settle(timeoutMs = 15000) {
 }
 
 // simulated crash / restart 
+// The simulated crash lives in this app's memory, so the other app servers are told too;
+// otherwise their background worker would keep delivering to a node this one pretends is down.
+function tellPeers(action, node) {
+  return Promise.all(NODE_IDS.filter((id) => id !== SELF && NODE_URL[id]).map((id) =>
+    fetch(`${NODE_URL[id]}/node/sim/${action}/${node}`, { method: 'POST', signal: AbortSignal.timeout(5000) })
+      .then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); })
+      .catch((e) => event('warn', `could not tell ${id} about the simulated ${action}: ${e.message}`, node))));
+}
 export function crashNode(node) {
   simulateDown(node);
   markDown(node, 'simulated crash');
   event('crash', 'simulated crash: node stops answering', node);
+  return tellPeers('crash', node);
 }
 export async function restartNode(node) {
   simulateUp(node);
   event('restart', 'simulated restart: node answers again', node);
-  return nodeState(node) === 'ONLINE' ? null : recoverNode(node);
+  const report = nodeState(node) === 'ONLINE' ? null : await recoverNode(node);
+  await tellPeers('restart', node); // after our replay, so the peers find nothing left and don't race it
+  return report;
 }
+// Same crash/restart, received from another app server (no re-broadcast).
+export function peerCrash(node) {
+  simulateDown(node);
+  markDown(node, 'simulated crash on another app server');
+}
+export const peerRestart = (node) => simulateUp(node); // the worker's next tick brings it back ONLINE
 
 // sync check
 const CRC = `CRC32(CONCAT_WS('|', payment_id, customer_name, store_id, amount, payment_date))`;

@@ -2,7 +2,7 @@ import express from 'express';
 import { NODE_IDS, SELF, health, isDown } from './src/nodes.js';
 import { ISOLATION } from './src/transaction.js';
 import { nodeState, eventsSince } from './src/cluster.js';
-import { startRecovery, crashNode, restartNode, verifySync, clusterStatus } from './src/recovery.js';
+import { startRecovery, crashNode, restartNode, peerCrash, peerRestart, verifySync, clusterStatus } from './src/recovery.js';
 import { pendingSnapshot } from './src/replication.js';
 import { runCase, runningCase, cleanup } from './src/simulation.js';
 import * as db from './src/router.js';
@@ -45,10 +45,13 @@ app.get('/api/recovery/status', wrap(async (req, res) => {
 }));
 app.get('/api/recovery/events', wrap(async (req, res) => res.json(eventsSince(Number(req.query.since) || 0))));
 app.get('/api/recovery/verify', wrap(async (req, res) => res.json(await verifySync())));
-app.post('/api/recovery/crash/:node', wrap(async (req, res) => { crashNode(nodeParam(req)); res.json({ ok: true }); }));
+app.post('/api/recovery/crash/:node', wrap(async (req, res) => { await crashNode(nodeParam(req)); res.json({ ok: true }); }));
 app.post('/api/recovery/restart/:node', wrap(async (req, res) => res.json({ report: await restartNode(nodeParam(req)) })));
 app.post('/api/recovery/cases/:n', wrap(async (req, res) => res.json(await runCase(Number(req.params.n), { node: req.body?.node }))));
 app.post('/api/recovery/cleanup', wrap(async (req, res) => res.json(await cleanup())));
+// from another app server: mirror its simulated crash/restart
+app.post('/node/sim/crash/:node', wrap(async (req, res) => { peerCrash(nodeParam(req)); res.json({ ok: true }); }));
+app.post('/node/sim/restart/:node', wrap(async (req, res) => { peerRestart(nodeParam(req)); res.json({ ok: true }); }));
 
 //lock requests
 app.post('/node/locks/acquire', (req, res) => {
