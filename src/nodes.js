@@ -8,6 +8,13 @@ export const STORE_NODE = { 1: 'server1', 2: 'server2' };
 export const NODE_IDS = ['server0', 'server1', 'server2'];
 export const SELF = NODE_IDS.includes(process.env.NODE_ID) ? process.env.NODE_ID : CENTRAL;
 
+// simulated crashes (for the failure/recovery demo)
+const simulated = new Set();
+export const simulateDown = (id) => simulated.add(id);
+export const simulateUp = (id) => simulated.delete(id);
+export const isSimulatedDown = (id) => simulated.has(id);
+const outage = (id) => Object.assign(new Error(`${id} is down (simulated crash)`), { fatal: true });
+
 export const pools = {};
 NODE_IDS.forEach((id, i) => {
   const env = (k) => process.env[`${id.toUpperCase()}_${k}`];
@@ -21,6 +28,22 @@ NODE_IDS.forEach((id, i) => {
     connectTimeout: 3000,
     dateStrings: true,    // 'YYYY-MM-DD HH:MM:SS'
   });
+  // Gate every entry point so an in-flight transaction also dies when its node "crashes".
+  // rollback()/release() stay un-gated so the real DB is left clean (a real crash rolls back too).
+  const pool = pools[id];
+  const gate = () => { if (simulated.has(id)) throw outage(id); };
+  const rawQuery = pool.query.bind(pool);
+  pool.query = async (...a) => { gate(); return rawQuery(...a); };
+  const rawGetConnection = pool.getConnection.bind(pool);
+  pool.getConnection = async () => {
+    gate();
+    const conn = await rawGetConnection();
+    for (const m of ['query', 'execute', 'beginTransaction', 'commit']) {
+      const raw = conn[m].bind(conn);
+      conn[m] = async (...a) => { gate(); return raw(...a); };
+    }
+    return conn;
+  };
   // Global-id safeguard (see sql/schema.sql)
   pools[id].pool.on('connection', (conn) =>
     conn.query(`SET SESSION auto_increment_increment = 3, auto_increment_offset = ${i + 1}`, () => {}));

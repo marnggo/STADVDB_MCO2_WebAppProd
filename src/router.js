@@ -2,7 +2,10 @@
 
 import { pools, TABLE, COLS, CENTRAL, STORE_NODE, isDown } from './nodes.js';
 import { runTransaction } from './transaction.js';
-import { onReplicationFailure } from './recovery.js';
+import { isAvailable, markDown, event } from './cluster.js';
+import { prepare, stampVersion, logChange, flush, entryStatus, applyChange } from './replication.js';
+
+export { applyChange }; // versioned + idempotent; implemented in replication.js
 
 export function httpError(status, message) {
   return Object.assign(new Error(message), { status });
@@ -29,46 +32,53 @@ export function parsePayment(body, { requireStore = true } = {}) {
   return out;
 }
 
-// Idempotent apply, used for replication (and for Step 4 replay).
-export function applyChange(node, { type, row }) {
-  return runTransaction(node, (conn) => type === 'delete'
-    ? conn.query(`DELETE FROM ${TABLE} WHERE payment_id = ?`, [row.payment_id])
-    : conn.query(
-      `INSERT INTO ${TABLE} (${COLS}) VALUES (?, ?, ?, ?, ?)
-       ON DUPLICATE KEY UPDATE customer_name = VALUES(customer_name), store_id = VALUES(store_id),
-         amount = VALUES(amount), payment_date = VALUES(payment_date)`,
-      [row.payment_id, row.customer_name, row.store_id, row.amount, row.payment_date]));
-}
+const retryDeadlock = async (fn) => {
+  for (let i = 0; ; i++) {
+    try { return await fn(); } catch (e) { if (e.code !== 'ER_LOCK_DEADLOCK' || i >= 3) throw e; }
+  }
+};
 
-// primaryOp(conn) runs inside a transaction on the first reachable node and returns a change record (or null = not found).
+// Write path (log first, then deliver):
+// primaryOp(conn) returns a change record {type, row} (or null = not found).
 async function replicatedWrite(session, store, primaryOp) {
   const nodes = planWrite(session, store);
-  const offline = [];
   for (const primary of nodes) {
+    if (!isAvailable(primary)) continue;
+    const target = nodes.find((n) => n !== primary);
     let change;
     try {
-      change = await runTransaction(primary, primaryOp);
+      await prepare(primary);
+      change = await retryDeadlock(() => runTransaction(primary, async (conn) => {
+        const c = await primaryOp(conn);
+        if (!c) return null;
+        const version = await stampVersion(conn, c);
+        const logId = await logChange(conn, target, { ...c, version });
+        return { ...c, version, logId };
+      }));
     } catch (e) {
       if (!isDown(e)) throw e;
-      offline.push(primary);
+      markDown(primary, e.code || e.message);
       continue;
     }
     if (!change) throw httpError(404, 'Payment not found');
     const replicated = [], failed = [];
-    for (const node of nodes.filter((n) => n !== primary)) {
-      const error = offline.includes(node)
-        ? 'OFFLINE'
-        : await applyChange(node, change).then(() => null, (e) => e.code || e.message);
-      if (error) {
-        failed.push(node);
-        onReplicationFailure({ node, change, error });
-      } else {
-        replicated.push(node);
-      }
+    let error = null;
+    if (!isAvailable(target)) {
+      error = `${target} is not online`;
+    } else {
+      await flush(target).catch((e) => { error = e.code || e.message; });
+      const st = await entryStatus(primary, change.logId);
+      if (st?.status !== 'DONE') error = st?.last_error || error || 'delivery pending';
+    }
+    if (error) {
+      failed.push(target);
+      event('queued', `${change.type} #${change.row.payment_id} committed on ${primary}; copy to ${target} queued (${error})`, target);
+    } else {
+      replicated.push(target);
     }
     return { ...change, primary, replicated, failed };
   }
-  throw httpError(503, `${nodes.join(' and ')} are both offline; write rejected`);
+  throw httpError(503, `${nodes.join(' and ')} are both unavailable; write rejected`);
 }
 
 // `sort` must match the SQL ORDER BY; it is only used when merging fragments.
@@ -77,15 +87,18 @@ export async function readFrom(session, { sql, params = [], store, sort, limit, 
   const covering = only ? [only] : store ? [CENTRAL, STORE_NODE[store]] : [CENTRAL];
   const order = covering.includes(session) ? [session, ...covering.filter((n) => n !== session)] : covering;
   for (const node of order) {
+    if (!only && !isAvailable(node)) continue; // OFFLINE or still RECOVERING (possibly stale): don't serve from it
     try {
       const [rows] = await pools[node].query(...paged(limit, offset));
       return { rows, servedBy: [node], missing: [] };
     } catch (e) {
       if (!isDown(e)) throw e;
+      markDown(node, e.code || e.message);
     }
   }
   const frags = only || store ? [] : Object.values(STORE_NODE);
-  const results = await Promise.allSettled(frags.map((n) => pools[n].query(...paged(limit + offset, 0))));
+  const unavailable = (n) => Promise.reject(Object.assign(new Error(`${n} unavailable`), { fatal: true }));
+  const results = await Promise.allSettled(frags.map((n) => (isAvailable(n) ? pools[n].query(...paged(limit + offset, 0)) : unavailable(n))));
   const up = frags.filter((_, i) => results[i].status === 'fulfilled');
   if (!up.length) throw httpError(503, `No online node holds this data (tried ${[...order, ...frags].join(', ')})`);
   let rows = results.flatMap((r) => (r.status === 'fulfilled' ? r.value[0] : []));
